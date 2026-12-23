@@ -1,0 +1,612 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>太陽能單二極體等效模型 (Single-Diode Model) I-V 與 P-V 模擬器</title>
+    <!-- 載入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 載入 Chart.js CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- 載入 Google Fonts (Inter & Noto Sans TC) -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', 'Noto Sans TC', sans-serif;
+            background-color: #f8fafc;
+        }
+        /* 自訂滑桿樣式 */
+        input[type=range] {
+            -webkit-appearance: none;
+            width: 100%;
+            height: 6px;
+            border-radius: 9999px;
+            background: #e2e8f0;
+            outline: none;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            background: #ea580c;
+            cursor: pointer;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+            transition: transform 0.15s ease;
+        }
+        input[type=range]::-webkit-slider-thumb:hover {
+            transform: scale(1.15);
+        }
+        #tempSlider::-webkit-slider-thumb {
+            background: #dc2626;
+        }
+        /* 摺疊選單箭頭動畫 */
+        details[open] summary svg.chevron {
+            transform: rotate(180deg);
+        }
+    </style>
+</head>
+<body class="text-slate-800 antialiased min-h-screen py-6 px-4 sm:px-6 lg:px-8">
+
+    <div class="max-w-5xl mx-auto space-y-6">
+        <!-- 標題區塊 -->
+        <header class="text-center sm:text-left">
+            <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold mb-3">
+                <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                Newton-Raphson 牛頓法求解 • 330W 級別模組參數
+            </div>
+            <h1 class="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
+                太陽能單二極體等效模型（Single-Diode Model）
+            </h1>
+            <p class="mt-2 text-sm sm:text-base text-slate-600">
+                考慮光電流 (I<sub>ph</sub>)、二極體飽和電流 (I<sub>0</sub>)、理想因子 (n)、串聯電阻 (R<sub>s</sub>) 與並聯電阻 (R<sub>sh</sub>)，即時模擬不同日照強度與電池溫度下的 I-V 與 P-V 特性曲線。
+            </p>
+        </header>
+
+        <!-- 核心數據摘要卡片 (Summary Cards) -->
+        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4">
+            <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200/80 flex flex-col justify-between">
+                <span class="text-xs font-medium text-slate-500">短路電流 (I<sub>sc</sub>)</span>
+                <div class="mt-2 flex items-baseline gap-1">
+                    <span id="val-isc" class="text-xl sm:text-2xl font-bold text-amber-600">--</span>
+                    <span class="text-xs font-medium text-slate-400">A</span>
+                </div>
+            </div>
+            <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200/80 flex flex-col justify-between">
+                <span class="text-xs font-medium text-slate-500">開路電壓 (V<sub>oc</sub>)</span>
+                <div class="mt-2 flex items-baseline gap-1">
+                    <span id="val-voc" class="text-xl sm:text-2xl font-bold text-slate-800">--</span>
+                    <span class="text-xs font-medium text-slate-400">V</span>
+                </div>
+            </div>
+            <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200/80 flex flex-col justify-between">
+                <span class="text-xs font-medium text-slate-500">MPP 電壓 (V<sub>mp</sub>)</span>
+                <div class="mt-2 flex items-baseline gap-1">
+                    <span id="val-vmp" class="text-xl sm:text-2xl font-bold text-pink-600">--</span>
+                    <span class="text-xs font-medium text-slate-400">V</span>
+                </div>
+            </div>
+            <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200/80 flex flex-col justify-between">
+                <span class="text-xs font-medium text-slate-500">MPP 電流 (I<sub>mp</sub>)</span>
+                <div class="mt-2 flex items-baseline gap-1">
+                    <span id="val-imp" class="text-xl sm:text-2xl font-bold text-pink-600">--</span>
+                    <span class="text-xs font-medium text-slate-400">A</span>
+                </div>
+            </div>
+            <div class="bg-gradient-to-br from-pink-50 to-purple-50 rounded-2xl p-4 shadow-sm border border-pink-200/70 flex flex-col justify-between">
+                <span class="text-xs font-semibold text-pink-700">最大功率 (P<sub>max</sub>)</span>
+                <div class="mt-2 flex items-baseline gap-1">
+                    <span id="val-pmax" class="text-xl sm:text-2xl font-bold text-pink-700">--</span>
+                    <span class="text-xs font-semibold text-pink-500">W</span>
+                </div>
+            </div>
+            <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200/80 flex flex-col justify-between">
+                <span class="text-xs font-medium text-slate-500">填充因子 (FF)</span>
+                <div class="mt-2 flex items-baseline gap-1">
+                    <span id="val-ff" class="text-xl sm:text-2xl font-bold text-indigo-600">--</span>
+                    <span class="text-xs font-medium text-slate-400">%</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- 主內容區塊：圖表 + 控制面板 -->
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80 p-4 sm:p-6 space-y-6">
+            
+            <!-- 自訂圖例與顯示開關 -->
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
+                <div class="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs sm:text-sm font-medium text-slate-700">
+                    <div class="flex items-center gap-2">
+                        <span class="inline-block w-5 h-0.5 bg-blue-600 rounded"></span>
+                        <span>I-V 基準 (1000 W/m², 25°C)</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span class="inline-block w-5 h-0.5 bg-amber-600 rounded"></span>
+                        <span>I-V 模擬 (<span id="legend-g">500</span> W/m², <span id="legend-t">25</span>°C)</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span class="inline-block w-5 border-t-2 border-dashed border-purple-700"></span>
+                        <span>P-V 基準</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span class="inline-block w-5 border-t-2 border-dashed border-pink-600"></span>
+                        <span>P-V 模擬</span>
+                    </div>
+                </div>
+
+                <!-- 開關控制 -->
+                <div class="flex flex-wrap items-center gap-4 text-xs sm:text-sm">
+                    <label class="inline-flex items-center cursor-pointer select-none">
+                        <input type="checkbox" id="toggleRef" checked class="sr-only peer">
+                        <div class="relative w-9 h-5 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-blue-600"></div>
+                        <span class="ms-2 font-medium text-slate-700">顯示 STC 基準線</span>
+                    </label>
+                    <label class="inline-flex items-center cursor-pointer select-none">
+                        <input type="checkbox" id="toggleMpp" checked class="sr-only peer">
+                        <div class="relative w-9 h-5 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-purple-600"></div>
+                        <span class="ms-2 font-medium text-slate-700">顯示 MPP 標籤</span>
+                    </label>
+                </div>
+            </div>
+
+            <!-- 雙軸圖表容器 -->
+            <div class="relative w-full h-[360px] sm:h-[440px]">
+                <canvas id="pvChart"></canvas>
+            </div>
+
+            <!-- 互動控制滑桿 -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6 pt-4 border-t border-slate-100">
+                <!-- 日照強度滑桿 -->
+                <div class="bg-slate-50 rounded-xl p-4 border border-slate-200/60">
+                    <div class="flex justify-between items-center mb-3">
+                        <label for="irradianceSlider" class="text-sm font-semibold text-slate-800 flex items-center gap-2">
+                            <svg class="w-4 h-4 text-amber-500" fill="currentColor" viewBox="0 0 20 20"><path d="M10 2a1 1 0 011 1v1a1 1 0 11-2 0V3a1 1 0 011-1zm4 8a4 4 0 11-8 0 4 4 0 018 0zm-.464 4.95l.707.707a1 1 0 001.414-1.414l-.707-.707a1 1 0 00-1.414 1.414zm2.12-10.607a1 1 0 010 1.414l-.706.707a1 1 0 11-1.414-1.414l.707-.707a1 1 0 011.414 0zM17 11a1 1 0 100-2h-1a1 1 0 100 2h1zm-7 4a1 1 0 011 1v1a1 1 0 11-2 0v-1a1 1 0 011-1zM5.05 6.464A1 1 0 106.465 5.05l-.708-.707a1 1 0 00-1.414 1.414l.707.707zm1.414 8.486l-.707.707a1 1 0 01-1.414-1.414l.707-.707a1 1 0 011.414 1.414zM4 11a1 1 0 100-2H3a1 1 0 000 2h1z"/></svg>
+                            日照強度 (Irradiance)
+                        </label>
+                        <span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800">
+                            <span id="irradianceVal">500</span> W/m²
+                        </span>
+                    </div>
+                    <input type="range" id="irradianceSlider" min="0" max="1200" step="10" value="500">
+                    <div class="flex justify-between text-[11px] text-slate-400 mt-1.5 font-medium">
+                        <span>0 W/m² (無光)</span>
+                        <span>500 W/m²</span>
+                        <span>1000 (STC)</span>
+                        <span>1200 W/m²</span>
+                    </div>
+                </div>
+
+                <!-- 溫度滑桿 -->
+                <div class="bg-slate-50 rounded-xl p-4 border border-slate-200/60">
+                    <div class="flex justify-between items-center mb-3">
+                        <label for="tempSlider" class="text-sm font-semibold text-slate-800 flex items-center gap-2">
+                            <svg class="w-4 h-4 text-red-500" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 2a1 1 0 011 1v7.268a2 2 0 11-2 0V3a1 1 0 011-1zm0 11a1 1 0 100 2 1 1 0 000-2z" clip-rule="evenodd"/></svg>
+                            電池溫度 (Cell Temperature)
+                        </label>
+                        <span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-red-100 text-red-800">
+                            <span id="tempVal">25</span> °C
+                        </span>
+                    </div>
+                    <input type="range" id="tempSlider" min="0" max="75" step="1" value="25">
+                    <div class="flex justify-between text-[11px] text-slate-400 mt-1.5 font-medium">
+                        <span>0 °C (低溫)</span>
+                        <span>25 °C (STC)</span>
+                        <span>50 °C</span>
+                        <span>75 °C (高溫)</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 底部資訊區：模型公式說明 + GitHub Pages 部署教學 -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <!-- 單二極體模型公式說明 -->
+            <div class="bg-blue-50/70 rounded-2xl p-5 border border-blue-100">
+                <h2 class="text-sm font-bold text-blue-900 flex items-center gap-2 mb-2">
+                    <svg class="w-5 h-5 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>
+                    單二極體等效模型 (Single-Diode Model)
+                </h2>
+                <div class="bg-white/80 rounded-xl p-3 my-2 text-center font-mono text-xs sm:text-sm text-slate-800 border border-blue-100 overflow-x-auto">
+                    I = I<sub>ph</sub> − I<sub>0</sub> · [ exp( (V + I·R<sub>s</sub>) / (n·N<sub>s</sub>·V<sub>t</sub>) ) − 1 ] − (V + I·R<sub>s</sub>) / R<sub>sh</sub>
+                </div>
+                <p class="text-xs text-blue-800/90 leading-relaxed">
+                    本模擬器採用 <strong>Newton-Raphson（牛頓法）</strong> 求解上述隱函數電流方程。預設 STC (1000 W/m², 25°C) 參數為：R<sub>s</sub> = 0.25 Ω、R<sub>sh</sub> = 400 Ω、理想因子 n = 1.35、串聯電池數 N<sub>s</sub> = 72。
+                </p>
+            </div>
+
+            <!-- GitHub Pages 摺疊提示 -->
+            <details class="bg-slate-100/80 rounded-2xl border border-slate-200 overflow-hidden group">
+                <summary class="p-5 cursor-pointer list-none flex items-center justify-between text-sm font-bold text-slate-800 select-none">
+                    <span class="flex items-center gap-2">
+                        <svg class="w-5 h-5 text-slate-600" fill="currentColor" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z" clip-rule="evenodd"/></svg>
+                        如何上傳並部署至 GitHub Pages？
+                    </span>
+                    <svg class="chevron w-5 h-5 text-slate-500 transition-transform duration-200" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+                </summary>
+                <div class="px-5 pb-5 text-xs text-slate-600 space-y-2 border-t border-slate-200/70 pt-3 leading-relaxed">
+                    <p>1. 將此網頁完整程式碼儲存為 <strong><code>index.html</code></strong>。</p>
+                    <p>2. 登入 GitHub，建立一個新的公開儲存庫（Repository）。</p>
+                    <p>3. 點擊 <strong>Add file → Upload files</strong>，上傳 <code>index.html</code> 並按 Commit。</p>
+                    <p>4. 前往該儲存庫的 <strong>Settings → Pages</strong>，在 <strong>Branch</strong> 選擇 <code>main</code> 與 <code>/(root)</code> 後儲存。</p>
+                    <p>5. 等待約 1 分鐘，即可透過 GitHub 產生的免費網址分享互動圖表！</p>
+                </div>
+            </details>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * 物理常數與 330W 級別太陽能模組參數 (STC: 1000 W/m², 25°C)
+         * 目標特性: Isc ≈ 10A, Voc ≈ 48V, Vmp ≈ 36V, Pmax ≈ 328.8W
+         */
+        const CONSTANTS = {
+            q: 1.602176634e-19, // 基本電荷 (C)
+            k: 1.380649e-23,    // 波茲曼常數 (J/K)
+            Eg: 1.12            // 矽晶能隙 (eV)
+        };
+
+        const MODULE = {
+            G_stc: 1000,        // 標準日照強度 (W/m²)
+            T_stc: 298.15,      // 標準溫度 25°C (K)
+            Ns: 72,             // 串聯電池片數量
+            Isc_stc: 10.0,      // 標準短路電流 (A)
+            Voc_stc: 48.0,      // 標準開路電壓 (V)
+            Ki: 0.0045,         // 電流溫度係數 (A/K, 約 +0.045%/°C)
+            n: 1.35,            // 二極體理想因子
+            Rs: 0.25,           // 串聯電阻 (Ω)
+            Rsh: 400.0          // 並聯電阻 (Ω)
+        };
+
+        // 預先計算 STC 下的熱電壓 Vt_stc 與飽和電流 I0_stc
+        const Vt_stc = (MODULE.n * MODULE.Ns * CONSTANTS.k * MODULE.T_stc) / CONSTANTS.q;
+        const I0_stc = (MODULE.Isc_stc - MODULE.Voc_stc / MODULE.Rsh) / (Math.exp(MODULE.Voc_stc / Vt_stc) - 1);
+
+        /**
+         * 使用 Newton-Raphson（牛頓法）求解單二極體隱函數電流方程
+         * f(I) = Iph - I0 * (exp((V + I*Rs)/a) - 1) - (V + I*Rs)/Rsh - I = 0
+         */
+        function solveCurrentNR(V, Iph, I0, a, Rs, Rsh, initialGuess) {
+            let I = Math.max(0, initialGuess);
+            const maxIter = 50;
+            const tol = 1e-6;
+
+            for (let iter = 0; iter < maxIter; iter++) {
+                // 限制指數參數避免數值溢位 (Overflow)
+                const arg = Math.min(80, (V + I * Rs) / a);
+                const expVal = Math.exp(arg);
+
+                const f = Iph - I0 * (expVal - 1) - (V + I * Rs) / Rsh - I;
+                const df = -I0 * (Rs / a) * expVal - Rs / Rsh - 1;
+
+                const dI = f / df;
+                I = I - dI;
+
+                if (Math.abs(dI) < tol) break;
+            }
+
+            return Math.max(0, I);
+        }
+
+        /**
+         * 計算給定日照強度 G (W/m²) 與電池溫度 T_c (°C) 的完整 I-V 與 P-V 曲線
+         */
+        function simulateModule(G, T_c) {
+            const T_k = T_c + 273.15;
+            const dT = T_k - MODULE.T_stc;
+            const a = (MODULE.n * MODULE.Ns * CONSTANTS.k * T_k) / CONSTANTS.q;
+
+            // 光電流 Iph 隨日照線性變化，隨溫度略增
+            const Iph = (G / MODULE.G_stc) * (MODULE.Isc_stc + MODULE.Ki * dT);
+
+            // 二極體飽和電流 I0 隨溫度指數變化
+            const tempRatio = T_k / MODULE.T_stc;
+            const Eg_J = CONSTANTS.Eg * CONSTANTS.q;
+            const I0 = I0_stc * Math.pow(tempRatio, 3) * Math.exp((Eg_J / (MODULE.n * CONSTANTS.k)) * (1 / MODULE.T_stc - 1 / T_k));
+
+            const ivPoints = [];
+            const pvPoints = [];
+            let maxPower = 0;
+            let mpp = { v: 0, i: 0, p: 0 };
+            let voc = 0;
+            let isc = 0;
+
+            if (G <= 0) {
+                // 無日照時輸出全為 0
+                for (let v = 0; v <= 55; v += 1) {
+                    ivPoints.push({ x: v, y: 0 });
+                    pvPoints.push({ x: v, y: 0 });
+                }
+                return { ivPoints, pvPoints, mpp, isc: 0, voc: 0, ff: 0 };
+            }
+
+            // 計算短路電流 Isc (V = 0)
+            isc = solveCurrentNR(0, Iph, I0, a, MODULE.Rs, MODULE.Rsh, Iph);
+
+            // 以 0.5V 為步長掃描電壓至 55V
+            const step = 0.5;
+            let prevI = isc;
+            let vocFound = false;
+
+            for (let v = 0; v <= 55; v += step) {
+                const i = solveCurrentNR(v, Iph, I0, a, MODULE.Rs, MODULE.Rsh, prevI);
+                const p = v * i;
+
+                ivPoints.push({ x: v, y: Number(i.toFixed(3)) });
+                pvPoints.push({ x: v, y: Number(p.toFixed(2)) });
+
+                // 追蹤 MPP (最大功率點)
+                if (p > maxPower) {
+                    maxPower = p;
+                    mpp = { v: v, i: i, p: p };
+                }
+
+                // 線性內插尋找精確的開路電壓 Voc (I = 0)
+                if (!vocFound && i <= 0 && v > 0) {
+                    const prevV = v - step;
+                    voc = prevV + (prevI / (prevI - i + 1e-9)) * step;
+                    vocFound = true;
+                }
+                prevI = i;
+            }
+
+            if (!vocFound) voc = 55;
+
+            // 計算填充因子 FF (%) = (Pmax / (Voc * Isc)) * 100
+            const ff = (voc * isc > 0) ? (maxPower / (voc * isc)) * 100 : 0;
+
+            return { ivPoints, pvPoints, mpp, isc, voc, ff };
+        }
+
+        // 自訂 Chart.js 外掛：在圖表上繪製 MPP 座標標籤
+        const mppLabelPlugin = {
+            id: 'mppLabelPlugin',
+            afterDatasetsDraw(chart) {
+                const showMpp = document.getElementById('toggleMpp').checked;
+                if (!showMpp) return;
+
+                const { ctx } = chart;
+                ctx.save();
+                ctx.font = '600 12px Inter, "Noto Sans TC", sans-serif';
+                ctx.textAlign = 'center';
+
+                // 繪製 STC 基準 MPP 標籤 (dataset index 4)
+                const refMeta = chart.getDatasetMeta(4);
+                if (!refMeta.hidden && refMeta.data.length > 0) {
+                    const pt = refMeta.data[0];
+                    const val = chart.data.datasets[4].data[0];
+                    if (pt && val && val.y > 0) {
+                        ctx.fillStyle = '#581c87';
+                        ctx.textBaseline = 'bottom';
+                        ctx.fillText(`STC MPP (${val.x.toFixed(1)}V, ${val.y.toFixed(1)}W)`, pt.x, pt.y - 10);
+                    }
+                }
+
+                // 繪製目前模擬 MPP 標籤 (dataset index 5)
+                const simMeta = chart.getDatasetMeta(5);
+                if (!simMeta.hidden && simMeta.data.length > 0) {
+                    const pt = simMeta.data[0];
+                    const val = chart.data.datasets[5].data[0];
+                    if (pt && val && val.y > 0) {
+                        ctx.fillStyle = '#be185d';
+                        ctx.textBaseline = 'top';
+                        ctx.fillText(`MPP (${val.x.toFixed(1)}V, ${val.y.toFixed(1)}W)`, pt.x, pt.y + 12);
+                    }
+                }
+                ctx.restore();
+            }
+        };
+
+        // 計算 STC 基準與初始模擬數據 (500 W/m², 25°C)
+        const stcResult = simulateModule(1000, 25);
+        const initSimResult = simulateModule(500, 25);
+
+        // 初始化 Chart.js 雙軸圖表
+        const ctx = document.getElementById('pvChart').getContext('2d');
+        const pvChart = new Chart(ctx, {
+            type: 'line',
+            data: {
+                datasets: [
+                    // 0: I-V 基準 (藍實線)
+                    {
+                        label: 'I-V 基準 (1000 W/m², 25°C)',
+                        data: stcResult.ivPoints,
+                        borderColor: '#2563eb',
+                        backgroundColor: '#2563eb',
+                        borderWidth: 2.5,
+                        pointRadius: 0,
+                        pointHoverRadius: 5,
+                        yAxisID: 'yCurrent',
+                        tension: 0.15
+                    },
+                    // 1: I-V 模擬 (橘實線)
+                    {
+                        label: 'I-V 模擬',
+                        data: initSimResult.ivPoints,
+                        borderColor: '#d97706',
+                        backgroundColor: '#d97706',
+                        borderWidth: 2.5,
+                        pointRadius: 0,
+                        pointHoverRadius: 5,
+                        yAxisID: 'yCurrent',
+                        tension: 0.15
+                    },
+                    // 2: P-V 基準 (紫虛線)
+                    {
+                        label: 'P-V 基準 (1000 W/m², 25°C)',
+                        data: stcResult.pvPoints,
+                        borderColor: '#7e22ce',
+                        backgroundColor: '#7e22ce',
+                        borderWidth: 2.5,
+                        borderDash: [6, 5],
+                        pointRadius: 0,
+                        pointHoverRadius: 5,
+                        yAxisID: 'yPower',
+                        tension: 0.15
+                    },
+                    // 3: P-V 模擬 (粉紅虛線)
+                    {
+                        label: 'P-V 模擬',
+                        data: initSimResult.pvPoints,
+                        borderColor: '#db2777',
+                        backgroundColor: '#db2777',
+                        borderWidth: 2.5,
+                        borderDash: [6, 5],
+                        pointRadius: 0,
+                        pointHoverRadius: 5,
+                        yAxisID: 'yPower',
+                        tension: 0.15
+                    },
+                    // 4: STC MPP 標記點
+                    {
+                        label: 'STC MPP',
+                        data: [{ x: stcResult.mpp.v, y: stcResult.mpp.p }],
+                        borderColor: '#ffffff',
+                        backgroundColor: '#7e22ce',
+                        borderWidth: 2,
+                        pointRadius: 6,
+                        pointHoverRadius: 8,
+                        showLine: false,
+                        yAxisID: 'yPower'
+                    },
+                    // 5: 目前模擬 MPP 標記點
+                    {
+                        label: '模擬 MPP',
+                        data: [{ x: initSimResult.mpp.v, y: initSimResult.mpp.p }],
+                        borderColor: '#ffffff',
+                        backgroundColor: '#db2777',
+                        borderWidth: 2,
+                        pointRadius: 6,
+                        pointHoverRadius: 8,
+                        showLine: false,
+                        yAxisID: 'yPower'
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                interaction: {
+                    mode: 'index',
+                    axis: 'x',
+                    intersect: false
+                },
+                plugins: {
+                    legend: { display: false },
+                    tooltip: {
+                        backgroundColor: 'rgba(15, 23, 42, 0.92)',
+                        titleFont: { size: 13, family: 'Inter, "Noto Sans TC", sans-serif' },
+                        bodyFont: { size: 12, family: 'Inter, "Noto Sans TC", sans-serif' },
+                        padding: 12,
+                        cornerRadius: 10,
+                        callbacks: {
+                            title: (items) => items.length ? `電壓 (V): ${Number(items[0].parsed.x).toFixed(1)} V` : '',
+                            label: (item) => {
+                                if (item.datasetIndex >= 4) return null;
+                                const unit = item.dataset.yAxisID === 'yPower' ? 'W' : 'A';
+                                return ` ${item.dataset.label}: ${Number(item.parsed.y).toFixed(2)} ${unit}`;
+                            }
+                        }
+                    }
+                },
+                scales: {
+                    x: {
+                        type: 'linear',
+                        min: 0,
+                        max: 55,
+                        title: {
+                            display: true,
+                            text: '電壓 Voltage (V)',
+                            color: '#334155',
+                            font: { size: 13, weight: '600' }
+                        },
+                        grid: { color: '#f1f5f9' },
+                        ticks: { stepSize: 5, color: '#64748b' }
+                    },
+                    yCurrent: {
+                        type: 'linear',
+                        position: 'left',
+                        min: 0,
+                        suggestedMax: 12,
+                        title: {
+                            display: true,
+                            text: '電流 Current (A)',
+                            color: '#334155',
+                            font: { size: 13, weight: '600' }
+                        },
+                        grid: { color: '#f1f5f9' },
+                        ticks: { color: '#64748b' }
+                    },
+                    yPower: {
+                        type: 'linear',
+                        position: 'right',
+                        min: 0,
+                        max: 400,
+                        title: {
+                            display: true,
+                            text: '功率 Power (W)',
+                            color: '#334155',
+                            font: { size: 13, weight: '600' }
+                        },
+                        grid: { drawOnChartArea: false },
+                        ticks: { stepSize: 50, color: '#64748b' }
+                    }
+                }
+            },
+            plugins: [mppLabelPlugin]
+        });
+
+        // 綁定 DOM 元素與更新邏輯
+        const irradianceSlider = document.getElementById('irradianceSlider');
+        const tempSlider = document.getElementById('tempSlider');
+        const toggleRef = document.getElementById('toggleRef');
+        const toggleMpp = document.getElementById('toggleMpp');
+
+        function updateSimulation() {
+            const G = Number(irradianceSlider.value);
+            const T = Number(tempSlider.value);
+            const showRef = toggleRef.checked;
+            const showMpp = toggleMpp.checked;
+
+            // 更新控制項與圖例數值
+            document.getElementById('irradianceVal').textContent = G;
+            document.getElementById('tempVal').textContent = T;
+            document.getElementById('legend-g').textContent = G;
+            document.getElementById('legend-t').textContent = T;
+
+            // 透過單二極體模型與牛頓法重新計算
+            const res = simulateModule(G, T);
+
+            // 更新關鍵參數摘要卡片
+            document.getElementById('val-isc').textContent = res.isc.toFixed(2);
+            document.getElementById('val-voc').textContent = res.voc.toFixed(2);
+            document.getElementById('val-vmp').textContent = res.mpp.v.toFixed(1);
+            document.getElementById('val-imp').textContent = res.mpp.i.toFixed(2);
+            document.getElementById('val-pmax').textContent = res.mpp.p.toFixed(1);
+            document.getElementById('val-ff').textContent = res.ff.toFixed(1);
+
+            // 更新圖表曲線與 MPP 點
+            pvChart.data.datasets[1].data = res.ivPoints;
+            pvChart.data.datasets[1].label = `I-V 模擬 (${G} W/m², ${T}°C)`;
+            pvChart.data.datasets[3].data = res.pvPoints;
+            pvChart.data.datasets[3].label = `P-V 模擬 (${G} W/m², ${T}°C)`;
+            pvChart.data.datasets[5].data = [{ x: res.mpp.v, y: res.mpp.p }];
+
+            // 控制基準線與 MPP 標記顯示
+            pvChart.data.datasets[0].hidden = !showRef;
+            pvChart.data.datasets[2].hidden = !showRef;
+            pvChart.data.datasets[4].hidden = !(showRef && showMpp);
+            pvChart.data.datasets[5].hidden = !showMpp || G <= 0;
+
+            pvChart.update();
+        }
+
+        irradianceSlider.addEventListener('input', updateSimulation);
+        tempSlider.addEventListener('input', updateSimulation);
+        toggleRef.addEventListener('change', updateSimulation);
+        toggleMpp.addEventListener('change', updateSimulation);
+
+        // 初始化執行一次
+        updateSimulation();
+    </script>
+</body>
+</html>
